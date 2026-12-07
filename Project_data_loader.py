@@ -6,6 +6,7 @@ def load_all(data_dir="data"):
     items = pd.read_csv(f"{data_dir}/olist_order_items_dataset.csv")
     customers = pd.read_csv(f"{data_dir}/olist_customers_dataset.csv")
     sellers = pd.read_csv(f"{data_dir}/olist_sellers_dataset.csv")
+    products = pd.read_csv(f"{data_dir}/olist_products_dataset.csv")
 
     df = items.merge(orders, on="order_id")
     df = df.merge(customers[["customer_id", "customer_state"]], on="customer_id")
@@ -44,4 +45,25 @@ def load_all(data_dir="data"):
         set(df["seller_state"].dropna()) | set(df["customer_state"].dropna())
     )
 
-    return daily_dates, daily_values, seller_stats, graph, states
+    items_cat = items.merge(
+        products[["product_id", "product_category_name"]],
+        on="product_id", how="left"
+    )
+    seller_items = (
+        items_cat.dropna(subset=["product_category_name"])
+        .groupby("seller_id")["product_category_name"]
+        .apply(lambda s: set(s))
+        .to_dict()
+    )
+
+    delivery_values = df["delivery_days"].astype(float).tolist()
+
+    return (
+        daily_dates,
+        daily_values,
+        seller_stats,
+        graph,
+        states,
+        seller_items,
+        delivery_values,
+    )

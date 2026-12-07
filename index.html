@@ -10,6 +10,20 @@
         input, select, button { padding: 6px 10px; border-radius: 5px; border: 1px solid #475569; background: #0f172a; color: #e2e8f0; }
         button { background: #2563eb; cursor: pointer; }
         .result { margin-top: 10px; color: #94a3b8; font-size: 0.9rem; }
+
+        /* Стили для новых блоков */
+        .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 10px 0; }
+        .label { font-size: 0.9rem; color: #cbd5e1; min-width: 140px; }
+        .big { font-size: 1.3rem; color: #38bdf8; font-weight: bold; }
+        .muted { color: #94a3b8; font-size: 0.85rem; }
+        .ok { color: #4ade80; }
+        .warn { color: #fbbf24; }
+        .pill { background: #334155; padding: 2px 8px; border-radius: 12px; font-size: 0.8rem; }
+
+        /* Подсказки внизу блоков */
+        .hint { font-size: 0.8rem; color: #94a3b8; margin-top: 10px; }
+        .hint code { background: #0f172a; padding: 2px 5px; border-radius: 4px; cursor: pointer; border: 1px solid #475569; }
+        .hint code:hover { background: #1e293b; color: #38bdf8; }
     </style>
 </head>
 <body>
@@ -29,6 +43,88 @@
         <input type="text" id="sid" size="40" placeholder="seller_id">
         <button onclick="sel()">Найти</button>
         <div id="r2" class="result"></div>
+    </div>
+
+    <div class="card">
+        <h3>K кратчайших путей</h3>
+        <select id="src">
+            {% for s in states %}<option>{{ s }}</option>{% endfor %}
+        </select>
+        →
+        <select id="dst">
+            {% for s in states %}<option>{{ s }}</option>{% endfor %}
+        </select>
+        K:
+        <input type="number" id="k" value="3" min="1" max="5" style="width:60px">
+        <button onclick="pth()">Найти</button>
+        <div id="r3" class="result"></div>
+    </div>
+
+    <!-- ===================== BOOTSTRAP ===================== -->
+    <div class="card">
+        <h3>Доверительный интервал (Bootstrap)</h3>
+
+        <div class="row">
+            <span class="label">Что оцениваем:</span>
+            <select id="bs_metric">
+                <option value="revenue">Суммарную выручку</option>
+                <option value="delivery">Среднее время доставки</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <span class="label">Насколько уверены:</span>
+            <select id="bs_conf">
+                <option value="0.05" selected>95% (обычный уровень)</option>
+                <option value="0.10">90% (построже диапазон)</option>
+                <option value="0.01">99% (очень широкий диапазон)</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <span class="label">Точность расчёта:</span>
+            <select id="bs_speed">
+                <option value="500">Быстро (500 прогонов)</option>
+                <option value="1000" selected>Обычно (1000 прогонов)</option>
+                <option value="3000">Точно (3000 прогонов, дольше)</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <button onclick="runBootstrap()">Показать диапазон</button>
+        </div>
+
+        <div id="bs_result" class="result"></div>
+        <div class="hint">Как читать: настоящее значение с указанной вероятностью лежит между двумя числами.</div>
+    </div>
+
+    <!-- ===================== MINHASH ===================== -->
+    <div class="card">
+        <h3>Похожие продавцы (MinHash)</h3>
+
+        <div class="row">
+            <span class="label">ID продавца:</span>
+            <input type="text" id="mh_id" size="40" placeholder="например: 6560211a19b47992c3666cc44a7e94c0">
+        </div>
+
+        <div class="row">
+            <span class="label">Сколько показать:</span>
+            <select id="mh_top">
+                <option value="3">Топ-3</option>
+                <option value="5" selected>Топ-5</option>
+                <option value="10">Топ-10</option>
+            </select>
+        </div>
+
+        <div class="row">
+            <button onclick="runSimilar()">Найти похожих</button>
+        </div>
+
+        <div id="mh_result" class="result"></div>
+        <div class="hint">
+            Похожесть от 0 до 1 (где 1 — торгуют теми же категориями).
+            Пример ID: <code onclick="fillExample(this)">{{ example_seller }}</code>
+        </div>
     </div>
 
     <script>
@@ -58,6 +154,70 @@
             el.innerHTML = r.paths.map((p, i) =>
                 `<div>${i + 1}) ${p.path.join(' → ')} <b>(${p.days} дн.)</b></div>`
             ).join('');
+        }
+
+        // ===================== BOOTSTRAP =====================
+        async function runBootstrap() {
+            const metric = document.getElementById('bs_metric').value;
+            const alpha = document.getElementById('bs_conf').value;
+            const n_boot = document.getElementById('bs_speed').value;
+            const el = document.getElementById('bs_result');
+            el.innerHTML = '<span class="muted">Считаем...</span>';
+
+            const url = metric === 'revenue'
+                ? `/api/bootstrap/revenue?n_boot=${n_boot}&alpha=${alpha}`
+                : `/api/bootstrap/delivery?n_boot=${n_boot}&alpha=${alpha}`;
+
+            const r = await (await fetch(url)).json();
+            if (r.error) { el.textContent = 'Ошибка: ' + r.error; return; }
+
+            const conf = Math.round((1 - r.alpha) * 100);
+            const unit = metric === 'revenue' ? 'BRL' : 'дней';
+            const title = metric === 'revenue' ? 'Суммарная выручка' : 'Среднее время доставки';
+
+            el.innerHTML = `
+                <div style="margin-bottom:8px">${title}</div>
+                <div>Оценка: <span class="big">${r.point} ${unit}</span></div>
+                <div style="margin-top:6px">
+                    С вероятностью ${conf}% значение лежит в диапазоне от <b>${r.ci_low}</b> до <b>${r.ci_high}</b> ${unit}.
+                </div>
+            `;
+        }
+
+        // ===================== MINHASH =====================
+        function fillExample(codeEl) {
+            document.getElementById('mh_id').value = codeEl.textContent.trim();
+        }
+
+        async function runSimilar() {
+            const id = document.getElementById('mh_id').value.trim();
+            const top = document.getElementById('mh_top').value;
+            const el = document.getElementById('mh_result');
+            if (!id) { el.textContent = 'Сначала введите ID продавца'; return; }
+
+            el.innerHTML = '<span class="muted">Ищем...</span>';
+            const r = await (
+                await fetch(`/api/similar/${encodeURIComponent(id)}?top=${top}`)
+            ).json();
+
+            if (r.error) { el.textContent = 'Ошибка: ' + r.error; return; }
+            if (!r.similar.length) {
+                el.innerHTML = `<div class="warn">Похожих продавцов не нашлось.</div>`;
+                return;
+            }
+
+            el.innerHTML = `
+                <div style="margin-bottom:8px">Нашли ${r.similar.length} похожих продавцов:</div>
+                ${r.similar.map((s, i) => {
+                    const pct = Math.round(s.jaccard * 100);
+                    const level = pct >= 70 ? 'ok' : pct >= 30 ? 'warn' : 'muted';
+                    return `
+                        <div style="margin:6px 0">
+                            ${i + 1}. <code>${s.seller_id}</code>
+                            <span class="pill ${level}">похожесть ${pct}%</span>
+                        </div>`;
+                }).join('')}
+            `;
         }
     </script>
 </body>
